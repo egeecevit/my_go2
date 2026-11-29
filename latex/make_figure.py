@@ -1,4 +1,4 @@
-"""Figure of amb_capability.tex -> figs/amb_capability.pdf.
+"""Figures of amb_capability.tex -> figs/amb_theory.pdf, figs/amb_capability.pdf.
 
 Self-contained: the measured points below are copied from the static-hold runs
 of 2026-11-29 (simulation, ground-truth state, one run per point, first
@@ -89,5 +89,51 @@ a.legend(title="two-foot time", loc="upper right", bbox_to_anchor=(1.0, 0.82), f
 
 fig.tight_layout()
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "figs", "amb_capability.pdf")
+fig.savefig(out)
+print(out)
+
+# ---- theory figure (Sec. 1 of the document): no measurement in it
+XI = 1e3 * J * ALPHA_MAX           # [mm]
+LMAX = W * I_E * ALPHA_MAX         # [kg m^2/s]
+fig, ax = plt.subplots(1, 3, figsize=(7.4, 2.5))
+
+# (a) recoverable states: |c + L / (M h w)| <= J alpha_max
+a = ax[0]
+c = np.linspace(-30, 30, 2)
+conv = 1e3 / (M * H * W)           # mm per kg m^2/s
+a.fill_between(c, (-XI - c) / conv, (XI - c) / conv, color="0.8", lw=0)
+a.plot([XI, -XI], [0, 0], "o", color="C0", ms=3.5)
+a.plot([0, 0], [LMAX, -LMAX], "o", color="C1", ms=3.5)
+a.annotate("11.8 mm\nat rest", (XI, 0), (14, 0.30), fontsize=6.5, arrowprops=dict(arrowstyle="-", lw=0.5))
+a.annotate("0.295 on\nthe line", (0, -LMAX), (-28, -0.62), fontsize=6.5, arrowprops=dict(arrowstyle="-", lw=0.5))
+a.text(-27, 0.36, "recoverable", fontsize=7, rotation=-37)
+a.set_xlim(-30, 30); a.set_ylim(-0.8, 0.8)
+a.set_xlabel("CoM offset from the line [mm]"); a.set_ylabel(r"momentum about the line [kg m$^2$/s]")
+a.set_title("(a) what the legs can recover")
+
+# (b) momentum a trot carries across its diagonal
+a = ax[1]
+v = np.linspace(0, 1.0, 2)
+a.plot(v, M * H * SIN_LINE * v, color="C3", lw=1.2, label="trot at speed v")
+for am, ls in ((0.9, "-"), (1.5, "--")):
+    a.axhline(W * I_E * am, color="k", ls=ls, lw=0.8, label=f"legs' bound, travel {am:g} rad")
+a.plot([LMAX / (M * H * SIN_LINE)], [LMAX], "o", color="k", ms=3.5)
+a.annotate("0.11 m/s", (LMAX / (M * H * SIN_LINE), LMAX), (0.2, 0.08), fontsize=6.5,
+           arrowprops=dict(arrowstyle="-", lw=0.5))
+a.set_xlim(0, 1.0); a.set_ylim(0, 2.8)
+a.set_xlabel("forward speed [m/s]"); a.set_ylabel(r"momentum about the diagonal [kg m$^2$/s]")
+a.set_title("(b) what a trot carries"); a.legend(loc="upper left", frameon=False)
+
+# (c) largest start error that is still recoverable at the end of a phase nobody balances
+a = ax[2]
+T = np.linspace(0, 1.0, 100)
+a.semilogy(T, XI * np.ones_like(T), color="C0", lw=1.2, label="legs act all through")
+a.semilogy(T, XI * np.exp(-W * T), color="C3", lw=1.2, label="nothing acts until the end")
+a.set_xlim(0, 1.0); a.set_ylim(0.02, 30)
+a.set_xlabel("two-foot time [s]"); a.set_ylabel("allowed error at phase start [mm]")
+a.set_title("(c) how exact a phase must start"); a.legend(loc="lower left", frameon=False)
+
+fig.tight_layout()
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "figs", "amb_theory.pdf")
 fig.savefig(out)
 print(out)

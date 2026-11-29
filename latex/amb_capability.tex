@@ -34,54 +34,31 @@ All measurements are MuJoCo simulations of the Go2 on ground-truth state, one ru
   line first. It does not help at normal or medium cadence.
 \end{itemize}
 
-\section{The physics: two point feet}
+\section{The basic questions, in theory}
+This section uses no control law and no experiment. It asks what the robot's masses, its stance and
+the travel of its legs allow. Everything after it is about one particular law.
+
+\subsection*{Setting}
 Let $c$ be the horizontal distance of the CoM from the support line, $L$ the robot's angular
 momentum about that line, $M$ the mass and $h$ the CoM height. Two point feet cannot apply a
-moment about the line through them, so gravity alone changes $L$:
+moment about the line through them, so only gravity changes $L$:
 \begin{equation}
 \dot L = M g\, c . \label{eq:Ldot}
 \end{equation}
-If the body is kept level and nothing else moves, $L = M h\,\dot c$, and the CoM is an inverted pendulum:
-\begin{equation}
-\ddot c = \omega^2 c, \qquad \omega = \sqrt{g/h} . \label{eq:pend}
-\end{equation}
-Its growing part is $\xi = c + \dot c/\omega = c + L/(M h\,\omega)$, which obeys
-$\xi(t) = \xi(0)\,e^{\omega t}$. An offset and a momentum are therefore the same disturbance
-measured in two units: $1\ \mathrm{kg\,m^2/s}$ counts as $1/(M h \omega) = 40$~mm.
-
-On the trot's footprint the model gives $M = 15.21$~kg, $h = 0.276$~m, $\omega = 5.97\ \mathrm{s^{-1}}$
-($1/\omega = 0.17$~s), and the diagonals lie at $\theta = 40^\circ$ to the body's forward axis.
-Table~\ref{tab:growth} shows how fast an uncorrected error grows.
-
-\begin{table}[h]\centering
-\caption{Growth $e^{\omega T}$ of an uncorrected deviation over a two-foot phase of length $T$.}
-\label{tab:growth}
-\begin{tabular}{lrrrrrrr}
-\toprule
-$T$ [s] & 0.15 & 0.3 & 0.4 & 0.5 & 0.75 & 1.0 & 2.0 \\
-\midrule
-growth & 2.4 & 6.0 & 11 & 20 & 88 & 390 & $1.5\times10^{5}$ \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\noindent
-The default trot stands $0.15$~s on each diagonal, so it never needs to balance: an error grows
-$2.4$-fold and the next footstep absorbs it. A phase of $0.75$~s or more must be actively balanced.
-
-\section{What the free legs add} \label{sec:legs}
 Let $\alpha$ be the common swing angle of the two free legs: both feet turned about their hips,
-about axes parallel to the support line, positive towards $+c$. Swinging the legs carries angular
-momentum of its own, so
+about axes parallel to the line, positive towards $+c$. With the body kept level,
 \begin{equation}
 L = M h\,\dot c \;-\; I_e\,\dot\alpha . \label{eq:L}
 \end{equation}
-$I_e$ is the legs' effective inertia about the line. I computed it from the MuJoCo model at a
-logged stance posture: with the body held and both feet moving at $1$~rad/s, the CoM moves
-$\kappa$ across the line and the robot has momentum $\lambda$ about it, and $I_e = M h\kappa - \lambda$.
+The first term is the robot moving sideways as a whole. The second is what the legs carry
+themselves; $I_e$ is their effective inertia about the line. I computed it from the MuJoCo model:
+with the body held and both feet moving at $1$~rad/s, the CoM moves $\kappa$ across the line and
+the robot has momentum $\lambda$ about it, and $I_e = M h\kappa - \lambda$ (Table~\ref{tab:legs}).
+On the trot's footprint $M = 15.21$~kg, $h = 0.276$~m, and the diagonals lie at
+$\theta = 40^\circ$ to the forward axis.
 
 \begin{table}[h]\centering
-\caption{Leg authority from the Go2 model. $J = I_e/(M h)$ is the CoM velocity gained per unit leg rate.}
+\caption{The legs' authority from the Go2 model. $J = I_e/(M h)$.}
 \label{tab:legs}
 \begin{tabular}{lrrrrr}
 \toprule
@@ -93,33 +70,174 @@ Centreline stance of the thesis (hips $0.05$~m) & 0.274 & 6.7 & $-0.020$ & 0.047
 \end{tabular}
 \end{table}
 
-\noindent
-Putting (\ref{eq:L}) into (\ref{eq:Ldot}) gives $\ddot c = \omega^2 c + J\ddot\alpha$. To push
-the CoM back when it is falling towards $+c$ the legs must accelerate towards $-c$, away from the
-side the body falls to. This is the opposite of a recovery step, which matters in Sec.~\ref{sec:trot}.
+\subsection{How much angular momentum can the legs compensate?}
+\textbf{Taking momentum over.} A momentum $L_0$ about the line means the CoM moves across it at
+$L_0/(M h)$. By (\ref{eq:L}) the legs can stop the body ($\dot c = 0$) by swinging at
+\[
+\dot\alpha = -\frac{L_0}{I_e}: \qquad 0.1\ \mathrm{kg\,m^2/s}\ \text{needs}\ 1.8\ \mathrm{rad/s}.
+\]
+Read the other way, $1$~rad/s of leg swing changes the CoM's speed by $J = I_e/(M h) = 13$~mm/s.
 
-\section{The bound: a pendulum on a foot $J\alpha_{\max}$ wide}
-Define $p = c - J\alpha$. Then (\ref{eq:Ldot}) and (\ref{eq:L}) give $M h\,\dot p = L$ and
+\textbf{Taking over is not removing.} By (\ref{eq:Ldot}) the momentum only changes while the CoM
+is off the line. If the legs stop the body exactly on the line, $L$ stays what it was and the legs
+must keep swinging at $1.8$~rad/s. Their travel $\alpha_{\max} = 0.9$~rad is used up in $0.5$~s.
+So the legs have to do more than stop the body: they must push the CoM to the other side of the
+line, let gravity take the momentum out, and bring it back.
+
+\textbf{How much is possible.} Put (\ref{eq:L}) into (\ref{eq:Ldot}) and define $p = c - J\alpha$.
+Then $M h\,\dot p = L$ and
 \begin{equation}
-\ddot p = \omega^2\,(p - u), \qquad u = -J\alpha, \qquad |u| \le J\alpha_{\max} . \label{eq:lip}
+\ddot p = \omega^2\,(p - u), \qquad u = -J\alpha, \qquad |u| \le J\alpha_{\max},
+\qquad \omega = \sqrt{g/h} = 5.97\ \mathrm{s^{-1}} . \label{eq:lip}
 \end{equation}
-This is an inverted pendulum whose support point $u$ can be moved, but only within
-$\pm J\alpha_{\max}$, where $\alpha_{\max}$ is the legs' travel. Its growing part
-$\xi = p + \dot p/\omega$ obeys $\dot\xi = \omega(\xi - u)$: if $|\xi|$ exceeds the largest $|u|$,
-no leg motion can bring it back. With the legs starting at $\alpha = 0$ the robot is recoverable only if
+This is an inverted pendulum standing on a support point $u$ that the legs can move, but only
+within $\pm J\alpha_{\max}$: a foot $2J\alpha_{\max} = 24$~mm wide. Its growing part
+$\xi = p + \dot p/\omega$ obeys $\dot\xi = \omega(\xi - u)$. If $|\xi|$ is larger than the largest
+$|u|$, $\xi$ moves away whatever the legs do. With the legs starting at $\alpha = 0$ the robot is
+therefore recoverable only if
 \begin{equation}
 \Bigl|\, c_0 + \frac{L_0}{M h\,\omega} \Bigr| \;\le\; J\alpha_{\max} . \label{eq:cap}
 \end{equation}
-In the trot $\alpha_{\max} = 0.9$~rad (\texttt{amb\_alpha\_max}), so the bounds are
-\begin{align}
-\text{offset at rest:}\quad & |c_0| \le J\alpha_{\max} = 11.8\ \mathrm{mm}, \label{eq:cmax}\\
-\text{momentum on the line:}\quad & |L_0| \le \omega\, I_e\, \alpha_{\max} = 0.295\ \mathrm{kg\,m^2/s}, \label{eq:Lmax}
-\end{align}
-the latter being a CoM speed of $L_0/(M h) = 70$~mm/s across the line.
-These are upper bounds: they assume the legs can be placed anywhere within their travel at once.
+For a robot on the line ($c_0 = 0$) this is the answer to the question:
+\begin{equation}
+|L_0| \;\le\; \omega\, I_e\, \alpha_{\max} = 5.97 \times 0.055 \times 0.9 = 0.295\ \mathrm{kg\,m^2/s}. \label{eq:Lmax}
+\end{equation}
+In other units this is a CoM speed of $70$~mm/s across the line, or a sideways impulse of about
+$1$~N\,s on the trunk ($10$~N for $0.1$~s at $0.30$~m height).
+
+\subsection{What CoM offset does that correspond to?}
+The same condition (\ref{eq:cap}) with $L_0 = 0$ gives the largest offset the legs can recover from rest:
+\begin{equation}
+|c_0| \;\le\; J\alpha_{\max} = \frac{I_e\,\alpha_{\max}}{M h} = 11.8\ \mathrm{mm}. \label{eq:cmax}
+\end{equation}
+Offset and momentum are the same disturbance in two units, with the conversion
+\[
+1\ \mathrm{kg\,m^2/s} \;\leftrightarrow\; \frac{1}{M h\,\omega} = 40\ \mathrm{mm},
+\qquad 10\ \mathrm{mm/s} \;\leftrightarrow\; 1.7\ \mathrm{mm} .
+\]
+They add with their signs. A CoM $20$~mm off the line and moving towards it at
+$20\,\omega = 119$~mm/s has $\xi = 0$ and needs no help at all; the same CoM at rest is lost.
+Figure~\ref{fig:theory}(a) shows the recoverable states as a band.
+
+\begin{figure}[h]\centering
+\includegraphics[width=\textwidth]{figs/amb_theory.pdf}
+\caption{Theory only. (a) States the legs can recover, from (\ref{eq:cap}). (b) Momentum a trot
+carries across its diagonal, $M h\,v\sin\theta$, against the legs' bound for two leg travels.
+(c) Largest error at the start of a two-foot phase that can still be recovered, if the legs act
+throughout and if nothing acts until the phase ends.}
+\label{fig:theory}
+\end{figure}
+
+\subsection{What does swinging the legs change, and by how much?} \label{sec:swing}
+\textbf{Without the legs} the foot in (\ref{eq:lip}) has zero width. Nothing is recoverable, and
+any error grows as $e^{\omega t}$ (Table~\ref{tab:growth}).
+
+\begin{table}[h]\centering
+\caption{Growth $e^{\omega T}$ of an uncorrected error over a two-foot phase of length $T$.}
+\label{tab:growth}
+\begin{tabular}{lrrrrrrr}
+\toprule
+$T$ [s] & 0.15 & 0.3 & 0.4 & 0.5 & 0.75 & 1.0 & 2.0 \\
+\midrule
+growth & 2.4 & 6.0 & 11 & 20 & 88 & 390 & $1.5\times10^{5}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{With the legs} both bounds are proportional to $I_e\,\alpha_{\max}$, the legs' inertia times
+their travel (Table~\ref{tab:travel}). Of $I_e = 0.055$, $0.024$ comes from shifting the legs' mass
+sideways ($M h\kappa$) and $0.031$ from the legs' own rotation ($-\lambda$).
+
+\begin{table}[h]\centering
+\caption{The two bounds against the legs' travel, trot footprint.}
+\label{tab:travel}
+\begin{tabular}{lrrrr}
+\toprule
+Travel $\alpha_{\max}$ [rad] & 0.5 & 0.9 & 1.05 ($60^\circ$) & 1.5 \\
+\midrule
+Momentum bound [$\mathrm{kg\,m^2/s}$] & 0.16 & 0.30 & 0.34 & 0.49 \\
+Offset bound [mm] & 6.6 & 11.8 & 13.8 & 19.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Direction.} From (\ref{eq:Ldot}) and (\ref{eq:L}), $\ddot c = \omega^2 c + J\ddot\alpha$. To
+push the CoM back when it falls towards $+c$ the legs must accelerate towards $-c$, away from the
+side the body falls to. A recovery step goes to that side. The same legs cannot do both at once.
+
+\textbf{The stride is a leg swing too.} When both free feet move forward at speed $v_f$ relative
+to the body, the model gives a CoM speed of $0.027\,v_f$ across the line and a momentum of only
+$0.009\,v_f$ about it. The stride therefore shifts the CoM across the diagonal by $2.7\,\%$ of the
+feet's travel: a $10$~cm stride moves it $2.7$~mm, a quarter of the bound (\ref{eq:cmax}).
+
+\textbf{Compared with the trunk.} The trunk's inertia about the diagonal's direction is
+$0.055\ \mathrm{kg\,m^2}$, the same as $I_e$. Tilting the trunk by some angle is roughly worth as
+much as swinging the legs by that angle. The legs matter because they have $52^\circ$ of travel,
+where the trunk has a few degrees.
+
+\subsection{How much angular momentum does a forward trot carry about the support line?}
+A body moving forward at $v$ crosses each diagonal at $v\sin\theta$. Its momentum about that diagonal is
+\begin{equation}
+L = M h\, v \sin\theta = 15.21 \times 0.276 \times 0.643\; v = 2.69\, v . \label{eq:Ltrot}
+\end{equation}
+(A sideways speed $v_y$ gives $M h\, v_y\cos\theta = 3.21\,v_y$.) This equals the legs' whole bound
+(\ref{eq:Lmax}) at
+\begin{equation}
+v^* = \frac{\omega\, I_e\, \alpha_{\max}}{M h \sin\theta} = \frac{0.295}{2.69} = 0.11\ \mathrm{m/s}. \label{eq:vstar}
+\end{equation}
+If the body crosses at constant speed during a two-foot phase of length $T$, the CoM is at most
+$c_{\mathrm{peak}} = \tfrac12 v\sin\theta\,T$ off the line (Table~\ref{tab:trot}, Fig.~\ref{fig:theory}(b)).
+
+\begin{table}[h]\centering
+\caption{What a trot carries and needs. The legs' bounds are $0.295\ \mathrm{kg\,m^2/s}$ and $11.8$~mm.}
+\label{tab:trot}
+\begin{tabular}{rrrrrrr}
+\toprule
+ & & & \multicolumn{4}{c}{$c_{\mathrm{peak}}$ [mm] for two-foot time $T$} \\
+\cmidrule(lr){4-7}
+$v$ [m/s] & $L$ [$\mathrm{kg\,m^2/s}$] & $L$ / bound & $0.15$~s & $0.3$~s & $0.5$~s & $1.0$~s \\
+\midrule
+0.10 & 0.27 & 0.9 & 4.8 & 9.6 & 16 & 32 \\
+0.35 & 0.94 & 3.2 & 17 & 34 & 56 & 112 \\
+0.70 & 1.88 & 6.4 & 34 & 67 & 112 & 225 \\
+1.00 & 2.69 & 9.1 & 48 & 96 & 161 & 321 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent
+Three consequences.
+\begin{itemize}
+\item \textbf{The legs cannot hold the CoM on the diagonal of a moving trot.} Above $0.11$~m/s
+  they cannot even stop the crossing. The crossing has to be part of the gait.
+\item \textbf{A crossing needs no momentum exchange if the speed is allowed to vary.} The pendulum
+  (\ref{eq:lip}) with $u = 0$ crosses the line by itself, slowing towards it and speeding up after
+  it, if the phase starts with the CoM $(v\sin\theta/\omega)\tanh(\omega T/2)$ behind the line.
+\item \textbf{Forcing a constant speed needs a lot.} With $c = v\sin\theta\,(t - T/2)$,
+  (\ref{eq:Ldot}) makes $L$ dip by $M g\,v\sin\theta\,T^2/8$ at mid-phase while $M h\dot c$ stays
+  constant. Something must rotate to carry that. For the legs, (\ref{eq:L}) gives a travel of
+  $M g\,v\sin\theta\,T^3/(12\,I_e)$. Even with the full travel from one end to the other
+  ($1.8$~rad) this limits the speed to $0.012/T^3$: $0.46$~m/s at $T = 0.3$~s, $0.10$~m/s at
+  $0.5$~s and $0.012$~m/s at $1$~s.
+\end{itemize}
+
+\subsection{How exact must a two-foot phase start?}
+An error at the start of a phase is a placement error $\delta$ of the support line plus a
+velocity error $\delta v$ across it: $\xi_0 = \delta + \delta v/\omega$.
+\begin{itemize}
+\item If the legs act throughout the phase, (\ref{eq:cap}) allows $|\xi_0| \le 11.8$~mm whatever
+  the phase length: $11.8$~mm of placement or $70$~mm/s of velocity.
+\item If nothing acts, the error is $\xi_0\,e^{\omega T}$ at the end. For it to be still
+  recoverable then, the start must be within $11.8\,e^{-\omega T}$~mm: $4.8$~mm for $T = 0.15$~s,
+  $2.0$~mm for $0.3$~s, $0.6$~mm for $0.5$~s and $0.03$~mm for $1$~s (Fig.~\ref{fig:theory}(c)).
+\end{itemize}
+A short phase therefore needs no balancing: the next footstep absorbs a few millimetres. A long
+phase cannot be made exact enough and must be balanced continuously, and for that the legs offer
+the fixed budget of $11.8$~mm. The legs must also be faster than the error: it doubles every
+$\ln 2/\omega = 0.12$~s.
 
 \section{What the thesis law uses of it}
-The law makes the momentum obey $\dddot L = -k_0 L - k_1\dot L - k_2\ddot L$. It regulates $L$ and
+The rest of the note is about the law that is implemented. It makes the momentum obey $\dddot L = -k_0 L - k_1\dot L - k_2\ddot L$. It regulates $L$ and
 its derivatives, not the leg angle, so the legs end wherever the transient leaves them.
 Integrating the law from the start to rest gives $\int_0^\infty L\,dt = (\ddot L_0 + k_1 L_0 + k_2\dot L_0)/k_0$,
 and $M h\,\dot p = L$ turns this into the final $p$. From a start with the legs at rest
@@ -147,7 +265,7 @@ Figure~\ref{fig:cap}(a,b) and Table~\ref{tab:compare} compare these numbers with
 
 \begin{figure}[h]\centering
 \includegraphics[width=\textwidth]{figs/amb_capability.pdf}
-\caption{(a) Leg angle at the end of an $8$~s hold against the CoM offset at lift-off; the line is
+\caption{Measured. (a) Leg angle at the end of an $8$~s hold against the CoM offset at lift-off; the line is
 (\ref{eq:final}) with each run's own $c_0$ and $L_0$. (b) Peak leg travel after a $0.1$~s lateral push
 during the hold, against the momentum the push left. (c) Largest CoM offset from the diagonal in a
 trot that crosses the line at constant speed, with the range the legs can cover.}
@@ -189,8 +307,11 @@ Steady side force
 \end{table}
 
 \noindent
-Four points follow.
+Five points follow.
 \begin{itemize}
+\item \textbf{Trot momentum.} Equation (\ref{eq:Ltrot}) gives $0.94$ and $1.88\ \mathrm{kg\,m^2/s}$ at
+  $0.35$ and $0.70$~m/s, with the CoM $17$ and $34$~mm off the diagonal at the default gait. Measured:
+  $0.9$ and $1.9$, and $15$ and $30$~mm.
 \item \textbf{Momentum.} The three measured boundaries ($0.20$--$0.23$, $0.24$, $0.27$) all lie
   just under the bound of $0.30$. For the thesis' stance I took the Go2's $\pm60^\circ$ abduction
   range as the travel; the thesis' $12$~N failure would have left about $0.30$ if momentum scaled
@@ -208,41 +329,6 @@ Four points follow.
   $F h_F/(M g h) = 0.42^\circ$ per newton, gives $0.8^\circ$ to $3.3^\circ$ for $2$ to $8$~N, which
   matches the thesis' $0.95^\circ$ to $3.3^\circ$. Our port did not reproduce this (bounded at $1$~N only).
 \end{itemize}
-
-\section{What a trot asks for} \label{sec:trot}
-A body moving at speed $v$ crosses each diagonal at $v\sin\theta$. If it crosses at constant
-speed during a two-foot phase of length $T$, the CoM is at most
-\begin{equation}
-c_{\mathrm{peak}} = \tfrac12\, v \sin\theta\; T
-\end{equation}
-off the line, and it carries $L = M h\, v\sin\theta = 2.69\,v$ about it.
-Table~\ref{tab:trot} and Fig.~\ref{fig:cap}(c) compare this with the legs' range.
-At the default gait the measured values are $\pm15$~mm, $0.9\ \mathrm{kg\,m^2/s}$ at $0.35$~m/s and
-$\pm30$~mm, $1.9\ \mathrm{kg\,m^2/s}$ at $0.70$~m/s.
-
-\begin{table}[h]\centering
-\caption{What a constant-speed crossing needs. AMB's range is $4.7$~mm (this law) to $11.8$~mm (bound),
-and $0.12$ to $0.30\ \mathrm{kg\,m^2/s}$.}
-\label{tab:trot}
-\begin{tabular}{rrrrrr}
-\toprule
- & & \multicolumn{4}{c}{$c_{\mathrm{peak}}$ [mm] for two-foot time $T$} \\
-\cmidrule(lr){3-6}
-$v$ [m/s] & $L$ [$\mathrm{kg\,m^2/s}$] & $0.15$~s & $0.3$~s & $0.5$~s & $1.0$~s \\
-\midrule
-0.10 & 0.27 & 4.8 & 9.6 & 16 & 32 \\
-0.35 & 0.94 & 17 & 34 & 56 & 112 \\
-0.70 & 1.88 & 34 & 67 & 112 & 225 \\
-1.00 & 2.69 & 48 & 96 & 161 & 321 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\noindent
-The momentum a trot carries across its diagonal equals AMB's whole bound at
-$v = 0.295/2.69 = 0.11$~m/s. Above that speed AMB cannot stop the crossing, let alone hold the CoM
-on the line. In a moving trot the crossing has to be part of the gait, and AMB could at most
-correct deviations from it.
 
 \section{When AMB can work, and when it cannot}
 \begin{table}[h]\centering
@@ -281,7 +367,7 @@ Medium cadence, two-foot $0.3$--$0.5$~s, deviations from a planned crossing
 The last row is the one that is not settled by range. The deviations there are small enough, but
 the legs have about $0.2$~s to act before they must return to their landing targets, and what they
 take from the body on the way out they give back on the way in. The swing direction also conflicts
-with foot placement (Sec.~\ref{sec:legs}). This is a statement about the thesis law with its static tuning, not
+with foot placement (Sec.~\ref{sec:swing}). This is a statement about the thesis law with its static tuning, not
 a proof that no leg-swing law could help at medium cadence.
 
 \section*{Assumptions and limits}
