@@ -4,7 +4,7 @@ Written 2026-11-26 and brought up to date on 2026-11-27, at the end of the sessi
 whole-body impulse control (Kim et al. 2019). Nothing of AMB is in the trot yet. This file is the starting
 point for that work.
 
-## Status after the second session (2026-11-27, branch `amb-trot`, uncommitted)
+## Status after the third session (2026-11-28, branch `amb-trot`; this session's work uncommitted)
 
 Steps 0 to 2 of the agreed order are done. Report: `reports/trot_amb/REPORT.pdf`, rebuilt by
 `/home/ege/legged/iros/.venv/bin/python figs/trot_amb/run_experiments.py` (about 100 runs, 6 min; `--only`,
@@ -66,9 +66,98 @@ Measured first (2026-11-27, law observing only, scratch runs, not in `results.js
 | roll / pitch rms, steady | 0.04 / 0.05 deg | 0.09 / 0.14 deg |
 | L deviation after an 80 N, 0.1 s lateral push | 1.4, then up to 2.8, gone after 3 to 4 stances | 1.3, up to 3.1 |
 
-In steady state there is no deviation to act on. After a push the deviation is 1.4 to 3 kg m^2/s, while the
-swing legs can change L by roughly 0.07 (3 mm of CoM for 0.15 s) plus a transient 0.3 or so from their own
-rotation (my estimate): a few to twenty percent of what one push leaves. Not built; Ege to decide.
+In steady state there is no deviation to act on at the 0.3 s gait. After a push the deviation is 1.4 to 3
+kg m^2/s, well beyond what the swing legs change in one stance.
+
+Ege, 2026-11-27: the gait may be retuned, it need not be the 0.3 s one. Done since (scratch runs, not in
+`results.json`), plain forward trot, default swing profile, 8 mm depth, ground truth:
+
+| two-foot phase | 0.10 m/s | 0.20 m/s | 0.35 m/s | 0.50 m/s |
+|---|---|---|---|---|
+| 0.2 s | roll/pitch rms 0.06/0.04 deg | 0.11/0.08 | 0.18/0.16 | 0.26/0.24 |
+| 0.3 s | 0.21/0.15 | 0.39/0.29 | 0.66/0.51 | 0.93/0.73 |
+| 0.4 s | 0.61/0.52 | 1.11/0.91 | 1.86/1.37 | 3.10/1.94 |
+| 0.5 s | 1.21/0.95 | 2.82/1.81 | falls | falls |
+| 0.6, 0.7 s | falls | falls | falls | falls |
+
+With `swing_lift_time = 0.1` it is worse (0.4 s falls from 0.2 m/s, 0.5 s and up fall everywhere). The CoM's
+deviation from the intended crossing (CoM passes the line at mid-phase at the commanded speed) at the start
+of a phase scatters by 1.1 mm at 0.2 s, 2.5 mm at 0.3 s, 2 to 8 mm at 0.4 s, 4 to 10 mm at 0.5 s, and grows
+two- to threefold within the phase.
+
+`amb_dynamic = true` (built, default off): the law is fed the deviation of L and c_h from that intended
+crossing. **Result: worse than the plain trot.** At 0.3 s it adds a little rocking (0.28/0.24 against
+0.21/0.15 deg at 0.10 m/s) with the legs at their bound in every phase; at 0.4 s and above it falls where the
+plain trot does not. Two versions: with no return before landing every case fell within 2 s (the law swings
+the legs away from the side the body leans to, so a foot landed there stands on the wrong side); with the
+return it is as above. The deviations are larger than the swing legs' 3 mm, as in the static case before
+the centring existed.
+
+What the numbers suggest instead (my analysis, not built): the plain trot holds the CoM's velocity across
+the line constant. With two point feet L_dot = M g c_h regardless, so the momentum that builds up while the
+CoM is off the line has to go into body rotation, and that grows with the cube of the phase. A crossing in
+which the CoM slows towards the line and speeds up away from it, c_h(t) proportional to sinh((t - T/2)/tau)
+with tau = sqrt(h/g) = 0.17 s, needs no body rotation at all. It asks for the landing line at
+tau tanh(T/(2 tau)) v ahead of the CoM, where the footstep law puts it at v T/2: the same at 0.15 s, 40 %
+too far at 0.4 s, 62 % at 0.5 s. A gait built on that crossing would leave AMB the small residual it can
+handle.
+
+### Third session (2026-11-28): the Y key and the natural crossing
+
+**Profiles and the Y key (Ege's wish: the slow gait on its own key, not a second module class).**
+`MdlTrot::setProfile(section)` selects the settings of the next activation: `""` is `[trot]`, any other
+name is that section laid over `[trot]` key by key. `Y` starts the trot on `[slowtrot]`
+(`config/default/slowtrot.toml`: 1.0 s two-foot, 0.5 s four-foot, whole-body, fast lift, AMB offset mode,
+centring, in place); `T` is `[trot]` as before. One module, one set of log names; the settings are re-read
+in `activate()` only when the profile changed. Checked: `Y` equals the same gait set through `trot.*`
+overrides tick for tick (28 944 ticks, 0 difference); `T` after `Y` in one session trots at 0.7 m/s on
+`[trot]`; the four defaults-off reference runs are identical to the pre-change ones. A `-c "trot.x = ..."`
+override does not reach a key `[slowtrot]` sets: override `slowtrot.x`.
+
+**Natural crossing (`[trot] natural_crossing`, default off) works, and it is a change to the gait, not to
+AMB.** Velocity reference of the MPC, the body reference and the position task: the pendulum's crossing of
+the stance line (`_referenceVelocity`), entry velocity raised so the cycle mean is the command
+(`_crossingEntryVelocity`). Foot placement: lead across the landing pair's own line cut to
+(v / w) tanh(w T / 2) (`_startSwing`). Roll / pitch rms [deg], ground truth, AMB off, 15 s, one run each:
+
+| two-foot | 0.10 m/s | 0.20 m/s | 0.35 m/s | 0.50 m/s |
+|---|---|---|---|---|
+| 0.3 s, constant | 0.21 / 0.15 | 0.39 / 0.29 | 0.66 / 0.51 | 0.93 / 0.73 |
+| 0.3 s, natural | 0.10 / 0.05 | 0.13 / 0.09 | 0.17 / 0.12 | 0.21 / 0.17 |
+| 0.4 s, constant | 0.61 / 0.52 | 1.11 / 0.91 | 1.86 / 1.37 | 3.10 / 1.94 |
+| 0.4 s, natural | 0.27 / 0.25 | 0.32 / 0.33 | 0.39 / 0.41 | 0.41 / 0.42 |
+| 0.5 s, constant | 1.21 / 0.95 | 2.82 / 1.81 | falls | falls |
+| 0.5 s, natural | 0.48 / 0.47 | 0.65 / 0.64 | falls | falls |
+| 0.6, 0.7 s, both | falls | falls | falls | falls |
+
+Achieved speed equals the command to 1 mm/s. No change at the default gait (two-foot 0.15 s, 0.35 to
+1.0 m/s); 0.2 s at 0.7 m/s 0.14 / 0.15 against 0.35 / 0.33. With both estimators in the loop: 0.4 s at
+0.35 m/s 0.51 / 0.69 against 1.84 / 1.23. At each phase start the CoM is where the crossing needs it: sd
+0.3 to 2.9 mm at 0.4 s (constant: 0.9 to 7.8 mm), growing to 2 to 5 mm by the end of the phase.
+
+**AMB on top of it (`amb_dynamic`, nominal now the natural crossing): still not a gain.** Same as off at
+0.3 s (legs swing 13 to 19 deg), more rocking at 0.4 s (0.54 against 0.39 deg at 0.35 m/s, a fall at
+0.5 m/s, legs 35 to 52 deg), falls at 0.5 s where the trot without it holds 0.1 and 0.2 m/s. AMB now stays
+off until the command has ramped in: a share of the authority did not bound it (37 deg of leg swing at 0.2
+of the authority on the 7 mm start-up deviation, fall within 2.3 s). Why it cannot trim here (my reading):
+the law's time constant is 0.28 s and the legs must be back within the same 0.3 to 0.5 s phase, so what
+they take from the body they give back before landing; and a leg swung as a counterweight moves the foot
+away from the side a recovery step would go to.
+
+**Tried and removed: re-aiming the landing feet during the swing** from the predicted touchdown velocity
+(pendulum across the stance line, gain / w on the excess over the entry velocity). Worse at every gain
+(0.25, 0.5, 1.0): 0.4 s at 0.5 m/s 0.53, 0.63, 1.83 deg roll rms against 0.41.
+
+**Where the long phases fail (one scratch run each, `startup.py`):** the falls at 0.6 and 0.7 s happen 2 to
+4 s in, at the start. The stand's footprint has the CoM 9.4 mm off the first diagonal; with the footprint
+moved 15 mm back (`trot.origin` x = -0.015, first lift-off at -1.7 mm) 0.6 and 0.7 s survive 15 s at 0 and
+0.1 m/s, rocking 1.6 to 7 deg rms. 0.35 m/s still falls at 0.5 s and above.
+
+**State of the regimes.** Two-foot up to 0.4 s: natural crossing, no AMB. From 0.75 s: `Y` (centring, AMB;
+in place, forward zig-zag at 0.75 to 1.0 s). 0.5 to 0.7 s: neither works; the open piece is the start-up
+(body over the first diagonal before the first lift-off) and then whether the crossing or the centring
+carries that range. Not in the report or the harness yet: everything of this session is from scratch runs
+(`fmap.py`, `crossing2.py`, `natcheck.py`, `startup.py`, `profile_check.py`).
 
 Running: simulations no longer exclude each other. `-c "logserver.server_port = N"` gives each its own port
 (two at once log the same values as either alone); the harness uses 5510 and up, six runs at a time, and

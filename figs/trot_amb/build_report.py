@@ -331,11 +331,16 @@ def content(R, written):
             "–" if x.get("vx") is None else f"{x['vx']:.3f} / {x['vy']:.3f}, {x['yaw_rate']:.3f}", held(x), tilt(x)]
            for x in fw["variants"]],
           [0.36, 0.16, 0.20, 0.13, 0.15]),
-         ("p", "The leg travel is at its bound from 0.05 m/s on: the forward stride of the two swing legs is "
-               "itself a motion across the support line, and what the centring does not take up is left to the "
-               "law. The speed is limited by the stride: the stance feet are 2 s on the ground at these phase "
-               "lengths, so the body travels 2 s of its speed over them, and a 2.0 s two-foot phase at 0.05 m/s "
-               "already falls. A lateral or a yaw command works the same way."),
+         ("p", "<b>This forward mode is not robust across phase lengths.</b> It holds at two-foot phases of 0.75 "
+               "and 1.0 s and loses the second diagonal at 1.5 s and 2.0 s, at any commanded speed tried (0.02 to "
+               "0.10 m/s; Ege found this in the simulator at period 5). From 0.05 m/s on the swing legs are at their "
+               "travel bound in every phase, so the 1.0 s result is a margin, not a solution. What the logs show: "
+               "the body reaches each new support line still moving along the old one, and since the diagonals lie "
+               "74 deg apart that motion is almost all across the new line (L of 0.09 to 0.12 kg m<sup>2</sup>/s at "
+               "the lift-off at 0.05 m/s); and bringing the legs back from a large angle before the descent kicks "
+               "the body again (CoM 8 mm off the line at the landing). Making the advance a rest-to-rest step "
+               "inside each two-foot phase was tried and not kept: it did not cure the 2.0 s case and lost "
+               "0.10 m/s at 1.0 s as well. A lateral or a yaw command works as the forward one does."),
          ("h2", "7. Baseline without AMB, and the touchdown depth (step 0)"),
          ("table", "Table 7. The trot as it was before this work (AMB off, default swing profile, 8 mm touchdown "
                    "depth), attitude integral on.",
@@ -372,8 +377,9 @@ def content(R, written):
              "holds.",
              "AMB at normal trot speed (second part of step 3): at the 0.3 s gait it is idle. Acting there "
              "needs a different form of the law, on the deviation of L from the gait's own profile.",
-             "The zig-zag reaches about 0.7 of the commanded speed and 0.10 m/s at most; the centring is still "
-             "to be reworked (Ege, 2026-11-27: fine for now, to be fixed later).",
+             "The zig-zag reaches about 0.7 of the commanded speed and 0.10 m/s at most, and only at two-foot "
+             "phases of 0.75 to 1.0 s (Section 6); the centring is still to be reworked (Ege, 2026-11-27: fine "
+             "for now, to be fixed later).",
              "Two-foot phases of 0.5 s: with a 0.2 s lift and descent AMB has no window left "
              "(`amb_min_swing`).",
              "The position/velocity filter in very long phases (Table 3b): the estimate sinks and slides while "

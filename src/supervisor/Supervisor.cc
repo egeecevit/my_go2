@@ -451,8 +451,16 @@ void Supervisor::update() {
           _mgr->releaseModule(_stand, this);
           _mgr->grabModule(_wm, this);
           _state = S_DRAW;
-        } else if (key == 't' || key == 'T') {
-          _mgr->message("Supervisor: -> S_TROT");
+        } else if (key == 't' || key == 'T' || key == 'y' || key == 'Y') {
+          // Y is the same module on the [slowtrot] settings (MdlTrot::setProfile):
+          // long two-foot phases held by AMB. Everything after the grab, the
+          // stop keys included, is the trot's.
+          const bool slow = (key == 'y' || key == 'Y');
+          if (!_trot->setProfile(slow ? "slowtrot" : "")) {
+            _mgr->warning("Supervisor", "No [slowtrot] config table; staying in stand");
+            break;
+          }
+          _mgr->message(slow ? "Supervisor: -> S_TROT (slow trot)" : "Supervisor: -> S_TROT");
           _mgr->releaseModule(_stand, this);
           _mgr->grabModule(_trot, this);
           if (_autorunTrotDuration > 0.0) {

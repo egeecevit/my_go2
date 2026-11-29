@@ -1,0 +1,30 @@
+# --- slowtrot.toml ---
+# The slow trot of the Y key: MdlTrot on these settings laid over [trot]
+# (MdlTrot::setProfile). Only what makes this gait different is listed; every
+# other key, and the description of each key here, is in trot.toml. T is not
+# affected by anything in this file.
+
+[slowtrot]
+
+# In place. A commanded velocity is followed along each support line in turn (see amb_centre in trot.toml): at this gait 0.02 to 0.15 m/s commanded gave 0.016 to 0.10 m/s, 0.20 fell (ground truth, 2026-11-27).
+forward_velocity = 0.0
+lateral_velocity = 0.0
+yaw_rate         = 0.0
+
+# 1.0 s on each diagonal and 0.5 s on four feet between them: the two-foot time is (1 - duty) * period, the four-foot time (duty - 0.5) * period. Without AMB the in-place trot falls from 0.75 s two-foot phases on; with it every phase is held from 0.75 to 2.0 s in place (four feet 0.2 to 0.5 s). Forward works at 0.75 to 1.0 s only.
+period = 3.0
+duty   = 0.6666667
+
+# AMB acts through the whole-body path.
+wbc = true
+
+# The foot is clear of the ground 0.2 s after lift-off and comes down in the last 0.2 s; a long swing on the default profile drags its feet.
+swing_lift_time = 0.2
+
+# A long swing needs a deeper touchdown target than the 0.3 s gait's 3 mm.
+wbc_touchdown_depth = 0.008
+
+# The law in every two-foot phase, and the CoM brought over each support line before it: the swing legs alone cover about 3 mm of CoM offset and the footprint has 9 mm.
+amb        = true
+amb_mode   = "offset"
+amb_centre = true

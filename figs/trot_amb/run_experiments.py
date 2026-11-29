@@ -71,7 +71,7 @@ amb_wbc, r = T.amb, T.r
 
 T_KEY, PREP, RAMP = T.T_KEY, T.PREP, T.RAMP   # T key; MdlTrot WAIT + PREP; its ramp-up [s]
 STOP = 6.5                                    # ramp-down, centering and sit after the stop key [s]
-# 124 of the 127 doubles a sample line holds. Runs with AMB on trade the truth
+# 126 of the 127 doubles a sample line holds. Runs with AMB on trade the truth
 # ground reactions and the torque request of figs/trot_wbc's list for MdlTrot_amb.
 VARS_AMB = ["MdlSimDriver_qpos", "MdlSimDriver_qvel", "MdlTrot_contact", "MdlTrot_bodyref", "MdlTrot_wbc",
             "MdlTrot_amb"]

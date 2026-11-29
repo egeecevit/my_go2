@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <string>
+#include <vector>
 
 #include "hardware/MotorHW.hh"
 #include "quadruped/MdlConvexMPC.hh"
@@ -273,6 +275,35 @@ void TrotGait::sample(int leg, double t, const Eigen::Vector3d& u, Eigen::Vector
 // MdlTrot
 // ---------------------------------------------------------------------------
 
+// The settings of one profile: its own section's keys, and [trot]'s for every
+// key the section leaves out. One pass over both tables, so the defaults in
+// the readers below never see another profile's values through a key that is
+// present in [trot].
+class MdlTrot::ProfileConfig {
+ public:
+  ConfigTable base, over;
+  bool hasBase = false, hasOver = false;
+  // Keys the section sets and [trot] lacks: after such a profile [trot] would
+  // keep the profile's value for them.
+  std::vector<std::string> extra;
+
+  bool getBool(const char* key, bool def) { return _at(key).getBool(key, def); }
+  int64_t getInt(const char* key, int64_t def) { return _at(key).getInt(key, def); }
+  double getDouble(const char* key, double def) { return _at(key).getDouble(key, def); }
+  std::string getString(const char* key, const std::string& def) {
+    return _at(key).getString(key, def);
+  }
+  bool getArray(const char* key, ConfigArray& arr) { return _at(key).getArray(key, arr); }
+
+ private:
+  const ConfigTable& _at(const char* key) {
+    if (!hasOver || !over.exists(key)) return base;
+    if (!base.exists(key) && std::find(extra.begin(), extra.end(), key) == extra.end())
+      extra.push_back(key);
+    return over;
+  }
+};
+
 MdlTrot::MdlTrot() : Module(TROTMODULE_NAME, 0, SINGLE_USER) {
   DBGPRINT("MdlTrot::MdlTrot\n");
 }
@@ -330,25 +361,51 @@ void MdlTrot::init() {
                             (unsigned char*)_logAmb);
   }
 
-  _readConfig();
-
   // MdlLegControl::init's rule for which robot has the Go2 dynamics.
-  if (_wbc && hwConfig.getString("robot_model", hwlib == "simhw" ? "go2" : "") != "go2") {
+  _wbcModelOk = hwConfig.getString("robot_model", hwlib == "simhw" ? "go2" : "") == "go2";
+  _loadProfile();
+}
+
+bool MdlTrot::setProfile(const std::string& section) {
+  ConfigTable table;
+  if (!section.empty() && !_mgr->getConfigTable(section.c_str(), table)) return false;
+  _profile = section;
+  return true;
+}
+
+void MdlTrot::_loadProfile() {
+  ProfileConfig config;
+  config.hasBase = _mgr->getConfigTable("trot", config.base);
+  config.hasOver = !_profile.empty() && _mgr->getConfigTable(_profile.c_str(), config.over);
+  _readConfig(config);
+
+  if (_wbc && !_wbcModelOk) {
     _mgr->warning(TROTMODULE_NAME,
                   "[trot] wbc needs the Go2 whole-body model; trotting with per-leg commands");
     _wbc = false;
   }
-  if (_wbc) {
+  // Kept once made: another profile may turn wbc off and a later one on again.
+  if (_wbc && !_wbModel) {
     _wbModel = new QuadrupedDynamics(createGo2WholeBodyConfig());
     _wbcSolver = new QuadrupedWBC();
   }
-  _readAmbConfig();
+  _readAmbConfig(config);
+
+  for (const std::string& key : config.extra)
+    _mgr->warning(TROTMODULE_NAME,
+                  "[%s] sets %s, which [trot] does not: [trot] keeps that value once this "
+                  "profile has run",
+                  _profile.c_str(), key.c_str());
+  _profileLoaded = _profile;
 }
 
-void MdlTrot::_readAmbConfig() {
+void MdlTrot::_readAmbConfig(ProfileConfig& config) {
   static_assert(sizeof(_logAmb) == TrotAMB::LOG_SIZE * sizeof(double), "MdlTrot_amb log size");
-  ConfigTable config;
-  if (!_mgr->getConfigTable("trot", config) || !config.getBool("amb", false)) return;
+  // A profile without AMB must not inherit the last one's.
+  delete _amb;
+  _amb = nullptr;
+  _ambCentreOn = false;
+  if (!config.hasBase || !config.getBool("amb", false)) return;
   if (!_wbc) {
     _mgr->warning(TROTMODULE_NAME, "[trot] amb acts through the whole-body path; it stays off");
     return;
@@ -378,9 +435,14 @@ void MdlTrot::_readAmbConfig() {
   p.ret = config.getDouble("amb_return", p.ret);
   p.min_swing = config.getDouble("amb_min_swing", p.min_swing);
   p.alpha_max = config.getDouble("amb_alpha_max", p.alpha_max);
-  _ambJointFriction = config.getDouble("amb_joint_friction", _ambJointFriction);
-  _ambSwingJointPd = config.getBool("amb_swing_joint_pd", _ambSwingJointPd);
-  _ambCentreOn = config.getBool("amb_centre", _ambCentreOn);
+  p.dynamic = config.getBool("amb_dynamic", p.dynamic);
+  if (p.dynamic && p.mode != TrotAMB::OFFSET) {
+    _mgr->warning(TROTMODULE_NAME, "[trot] amb_dynamic needs amb_mode \"offset\"; it stays off");
+    p.dynamic = false;
+  }
+  _ambJointFriction = config.getDouble("amb_joint_friction", 0.2);
+  _ambSwingJointPd = config.getBool("amb_swing_joint_pd", false);
+  _ambCentreOn = config.getBool("amb_centre", false);
   // Both are divided by, or scale a quintic's duration.
   if (!(p.ramp > 0.0)) p.ramp = 1e-3;
   if (!(p.ret > 0.0)) p.ret = 1e-3;
@@ -390,9 +452,8 @@ void MdlTrot::_readAmbConfig() {
                 p.mode == TrotAMB::OFFSET ? "offset" : "passthrough", p.ret, p.min_swing);
 }
 
-void MdlTrot::_readConfig() {
-  ConfigTable config;
-  if (!_mgr->getConfigTable("trot", config)) {
+void MdlTrot::_readConfig(ProfileConfig& config) {
+  if (!config.hasBase) {
     _mgr->warning(TROTMODULE_NAME, "No [trot] config table; using built-in defaults");
     _gait.setParams(TrotGait::params_t());
     return;
@@ -507,6 +568,7 @@ void MdlTrot::_readConfig() {
   _wbcJointKd = config.getDouble("wbc_joint_kd", _wbcJointKd);
   _wbcTouchdownDepth = config.getDouble("wbc_touchdown_depth", _wbcTouchdownDepth);
   _swingLiftTime = config.getDouble("swing_lift_time", _swingLiftTime);
+  _naturalCrossing = config.getBool("natural_crossing", _naturalCrossing);
   _wbcAttitudeGain = config.getDouble("wbc_attitude_integral_gain", _wbcAttitudeGain);
   _wbcAttitudeLimit = config.getDouble("wbc_attitude_integral_limit", _wbcAttitudeLimit);
   _wbcAttitudeInput = config.getDouble("wbc_attitude_integral_input", _wbcAttitudeInput);
@@ -542,6 +604,11 @@ void MdlTrot::uninit() {
 
 void MdlTrot::activate() {
   DBGPRINT("MdlTrot::activate\n");
+
+  if (_profile != _profileLoaded) {
+    _loadProfile();
+    _mgr->message("MdlTrot: settings from [%s]", _profile.empty() ? "trot" : _profile.c_str());
+  }
 
   _status = ACTIVE;
   _state = _state_t::WAIT;
@@ -649,6 +716,75 @@ Eigen::Vector3d MdlTrot::_stanceVelocity(int leg) const {
 }
 
 // ---------------------------------------------------------------------------
+//  Natural crossing
+// ---------------------------------------------------------------------------
+
+Eigen::Vector3d MdlTrot::_lineAcross(int line) const {
+  const Eigen::Vector3d d =
+      line == 0 ? _originFoot(0) - _originFoot(3) : _originFoot(1) - _originFoot(2);
+  return Eigen::Vector3d(-d.y(), d.x(), 0.0).normalized();
+}
+
+double MdlTrot::_crossingTime() const {
+  // A diagonal stands alone while the other one swings, or in a flight gait
+  // for the whole of its stance.
+  const TrotGait::params_t& gp = _gait.getParams();
+  return (gp.duty >= 0.5 ? 1.0 - gp.duty : gp.duty) * gp.period;
+}
+
+double MdlTrot::_crossingOmega() const {
+  const MdlConvexMPC::params_t& mp = _mpc->getParams();
+  return std::sqrt(mp.gravity / (std::fabs(_origin[2]) + mp.com_offset_body.z()));
+}
+
+bool MdlTrot::_crossingPhase(double elapsed, int& line, double& t_in, double& T) const {
+  bool s[NUM_LEGS];
+  for (int i = 0; i < NUM_LEGS; i++) s[i] = _gait.inStance(i, elapsed);
+  if (s[0] && s[3] && !s[1] && !s[2])
+    line = 0;
+  else if (s[1] && s[2] && !s[0] && !s[3])
+    line = 1;
+  else
+    return false;
+  const TrotGait::params_t& gp = _gait.getParams();
+  T = _crossingTime();
+  // Leg 1 swings through the whole of line 0's phase and leg 0 through line 1's.
+  t_in = gp.duty >= 0.5 ? (_gait.legPhase(1 - line, elapsed) - gp.duty) * gp.period
+                        : _gait.legPhase(line, elapsed) * gp.period;
+  return T > 0.0;
+}
+
+Eigen::Vector3d MdlTrot::_crossingEntryVelocity() const {
+  // Over a crossing the mean velocity across the line is tanh(x) / x of the
+  // entry velocity, x = w T / 2. With each diagonal alone for T in every
+  // period P, the cycle mean of the reference is
+  //   (I - (1 - tanh(x) / x) (T / P) (t0 t0' + t1 t1')) ve,
+  // which is set equal to the command.
+  const Eigen::Vector3d v = _twistCommand();
+  const double T = _crossingTime(), x = 0.5 * _crossingOmega() * T;
+  if (!(x > 1e-6)) return v;
+  const double loss = (1.0 - std::tanh(x) / x) * T / _gait.getParams().period;
+  Eigen::Matrix2d M = Eigen::Matrix2d::Identity();
+  for (int line = 0; line < 2; line++) {
+    const Eigen::Vector2d t = _lineAcross(line).head<2>();
+    M -= loss * t * t.transpose();
+  }
+  const Eigen::Vector2d ve = M.inverse() * v.head<2>();
+  return Eigen::Vector3d(ve.x(), ve.y(), 0.0);
+}
+
+Eigen::Vector3d MdlTrot::_referenceVelocity(double elapsed) const {
+  if (!_naturalCrossing) return _twistCommand();
+  const Eigen::Vector3d ve = _crossingEntryVelocity();
+  int line;
+  double t_in, T;
+  if (!_crossingPhase(elapsed, line, t_in, T)) return ve;
+  const double w = _crossingOmega();
+  const Eigen::Vector3d t = _lineAcross(line);
+  return ve - (1.0 - std::cosh(w * (t_in - 0.5 * T)) / std::cosh(0.5 * w * T)) * ve.dot(t) * t;
+}
+
+// ---------------------------------------------------------------------------
 //  Body state and reference
 // ---------------------------------------------------------------------------
 
@@ -708,7 +844,7 @@ void MdlTrot::_integrateBodyReference() {
 
   // Rotate the body-frame command by desired yaw before integrating world
   // position.
-  const Eigen::Vector3d vc = _twistCommand();
+  const Eigen::Vector3d vc = _vref;
   _desYaw += _yawRateCommand() * dt;
 
   // Bound yaw error so the reference cannot drift away from the measured heading.
@@ -757,7 +893,7 @@ bool MdlTrot::_solveMPC(double elapsed) {
 
   // Use one command scale for all horizon steps so references share one
   // operating point.
-  const Eigen::Vector3d vc = _twistCommand();
+  Eigen::Vector3d vc = _twistCommand();
   const double yawRate = _yawRateCommand();
 
   for (int k = 0; k < mp.horizon; k++) {
@@ -783,6 +919,8 @@ bool MdlTrot::_solveMPC(double elapsed) {
     }
 
     yaw += yawRate * dtm;
+    // The natural crossing changes the reference within the horizon.
+    if (_naturalCrossing) vc = _referenceVelocity(tk + dtm);
     const Eigen::Vector3d v = _rotZ(yaw) * Eigen::Vector3d(vc.x(), vc.y(), 0.0);
     p.x() += v.x() * dtm;
     p.y() += v.y() * dtm;
@@ -924,6 +1062,8 @@ void MdlTrot::_trotEntry() {
 
   // Start with zero command scale; ramp to the configured twist in TROT.
   _speedScale = 0.0;
+  _vref.setZero();
+  _vrefFilt.setZero();
   _liftScale = 1.0;
   _liftScaleDot = 0.0;
   _liftScaleDDot = 0.0;
@@ -1010,7 +1150,7 @@ Eigen::Vector3d MdlTrot::touchdownFeedback(const Eigen::Vector3d& vMeasured,
 bool MdlTrot::_startSwing(int leg, double elapsed, double duration) {
   Eigen::Vector3d position, velocity;
   if (!_legs[leg]->getFootState(position, velocity)) return false;
-  const Eigen::Vector3d stanceVelocity = _stanceVelocity(leg);
+  Eigen::Vector3d stanceVelocity = _stanceVelocity(leg);
   const double stanceTime = _gait.getParams().duty * _gait.getParams().period;
   // Touchdown is body-frame and uses the nominal footprint plus stance and
   // feedback offsets.
@@ -1018,6 +1158,24 @@ bool MdlTrot::_startSwing(int leg, double elapsed, double duration) {
       _originFoot(leg) - 0.5 * stanceTime * stanceVelocity +
       touchdownFeedback(_vfilt, _twistCommand(), _raibertGain, _yawRateCommand(),
                         std::fabs(_origin[2]), _mpc->getParams().gravity, _centrifugalTerm);
+  if (_naturalCrossing) {
+    // The body arrives and leaves at the entry velocity, so that is what the
+    // foot matches on landing and what the lead is taken from. Across this
+    // leg's own diagonal the lead is cut from ve T/2 to (ve / w) tanh(w T/2):
+    // where the line has to be for the pendulum's crossing to take T.
+    const Eigen::Vector3d ve = _crossingEntryVelocity();
+    const Eigen::Vector3d sweep =
+        ve + (_vfiltValid ? _stanceVelocityFeedback : 0.0) * (_vfilt - _vrefFilt);
+    stanceVelocity =
+        -(sweep + Eigen::Vector3d(0.0, 0.0, _yawRateCommand()).cross(_originFoot(leg)));
+    const double w = _crossingOmega(), x = 0.5 * w * _crossingTime();
+    const Eigen::Vector3d t = _lineAcross(leg == 0 || leg == 3 ? 0 : 1);
+    touchdown = _originFoot(leg) - 0.5 * stanceTime * stanceVelocity -
+                (x - std::tanh(x)) / w * ve.dot(t) * t +
+                touchdownFeedback(_vfilt, _vrefFilt, _raibertGain, _yawRateCommand(),
+                                  std::fabs(_origin[2]), _mpc->getParams().gravity,
+                                  _centrifugalTerm);
+  }
   // The stand sags about 10 mm under its joint PD, so the nominal footprint's
   // height lies below the ground at the height the trot holds. The whole-body
   // path tracks the swing reference to a few mm and would follow it into the
@@ -1051,6 +1209,11 @@ void MdlTrot::_trotDuring() {
   }
 
   _updateGaitScales(elapsed);
+  _vref = _referenceVelocity(elapsed);
+  {
+    const double dt = CLOCK_TO_SEC(_mgr->getStepPeriod());
+    _vrefFilt += dt / (_velocityFilterTau + dt) * (_vref - _vrefFilt);
+  }
 
   // Nothing else integrates attitude error. The MPC answers a pitch or roll
   // error with a moment in proportion, so a steady moment its rigid-body model
@@ -1326,8 +1489,18 @@ bool MdlTrot::_wbcTick(double elapsed) {
       ai.foot_v[i] = _footvel[i];
       ai.foot_a[i] = _footacc[i];
     }
-    // No AMB swing while the stop ramp keeps the feet on the ground.
-    ai.scale = _liftScale;
+    // No AMB swing while the stop ramp keeps the feet on the ground. In
+    // dynamic form it also stays off until the command has ramped in: the
+    // stance the trot starts from has the CoM 9 mm off the line, which the
+    // first steps remove by themselves. A share of the authority is no
+    // protection there, the loop being unstable: at 0.2 of it the law still
+    // swung the legs 37 deg on a 7 mm deviation in the second phase and the
+    // trot fell within 2.3 s (2026-11-28).
+    ai.scale = _amb->getParams().dynamic && _speedScale < 1.0 ? 0.0 : _liftScale;
+    const Eigen::Vector3d vcAmb = _naturalCrossing ? _crossingEntryVelocity() : _twistCommand();
+    ai.v_cmd = _rotZ(_desYaw) * Eigen::Vector3d(vcAmb.x(), vcAmb.y(), 0.0);
+    ai.natural = _naturalCrossing;
+    ai.phase = _crossingTime();
     TrotAMB::output_t ao;
     _amb->tick(ai, ao);
     for (int i = 0; i < NUM_LEGS; i++) {
@@ -1358,9 +1531,14 @@ bool MdlTrot::_wbcTick(double elapsed) {
     //
     // Along the line: a reference that advances with the commanded velocity's
     // component along it. The component across the line is not followed: the
-    // body walks a zig-zag, along each diagonal in turn, and crosses to the
-    // next line while four feet are down. _ambVel is that along-line velocity,
-    // which the MPC and the position task take as their velocity reference.
+    // body walks a zig-zag, along each diagonal in turn. _ambVel is that
+    // along-line velocity, which the MPC and the position task take as their
+    // velocity reference. This holds at 1.0 s two-foot phases up to 0.15 m/s
+    // commanded and loses the second diagonal at 1.5 s and 2.0 s phases: the
+    // body reaches each new line still moving along the old one, which is
+    // almost all across the new one (the diagonals lie 74 deg apart). Making
+    // the advance a rest-to-rest step inside each two-foot phase did not cure
+    // that and lost 0.10 m/s at 1.0 s as well (2026-11-27); not kept.
     //
     // Earlier versions and what they did (2026-11-27): a shift integrated into
     // the estimator-based reference left the CoM 4 to 7 mm off the line with
@@ -1434,7 +1612,7 @@ bool MdlTrot::_wbcTick(double elapsed) {
   in.w_des = Eigen::Vector3d(0.0, 0.0, _yawRateCommand());
   // _ambCentre is zero unless [trot] amb_centre is set.
   in.p_des = _desPos - in.R_des * comOffset + _ambCentre;
-  const Eigen::Vector3d vc = _twistCommand();
+  const Eigen::Vector3d vc = _vref;
   in.v_des = _ambVelOn ? _ambVel : Eigen::Vector3d(in.R_des * Eigen::Vector3d(vc.x(), vc.y(), 0.0));
   in.gains = _wbcGains;
 

@@ -135,8 +135,27 @@ void TrotAMB::tick(const input_t& in, output_t& out) {
     // two legs have turned away from their planned references. The law's x3
     // channel then holds the gait's opening angle and leaves x2 to balance.
     const double x3d = x(2) - (dev[0] - dev[1]);
+    // What the law regulates: the momentum triple itself, or in dynamic form
+    // its deviation from the crossing of the line the gait intends.
+    double fL = L, fLd = Ld, fLdd = Ldd;
+    if (_p.dynamic) {
+      const double v = in.v_cmd.dot(pr.th), T = in.phase > 0.0 ? in.phase : t_in + t_left;
+      double c_nom = v * (t_in - 0.5 * T), cd_nom = v;
+      double L_nom = M * pr.c_v * v + M * GRAVITY * v * (0.5 * t_in * t_in - 0.5 * T * t_in);
+      if (in.natural && pr.c_v > 0.0) {
+        const double w = std::sqrt(GRAVITY / pr.c_v), ch = std::cosh(0.5 * w * T);
+        c_nom = v / w * std::sinh(w * (t_in - 0.5 * T)) / ch;
+        cd_nom = v * std::cosh(w * (t_in - 0.5 * T)) / ch;
+        L_nom = M * pr.c_v * cd_nom;
+      }
+      fL = L - L_nom;
+      fLd = M * GRAVITY * (pr.c_h - c_nom);
+      fLdd = M * GRAVITY * (pr.ch_dot - cd_nom);
+      _log[24] = fL;
+      _log[25] = pr.c_h - c_nom;
+    }
     Eigen::Vector3d xdd;
-    valid = MdlAMB::ambLaw(law, k, x, xd, L, Ld, Ldd, _tau_hat, x3d, xdd);
+    valid = MdlAMB::ambLaw(law, k, x, xd, fL, fLd, fLdd, _tau_hat, x3d, xdd);
     if (valid) {
       thdd[0] = 0.5 * (xdd(1) + xdd(2));
       thdd[1] = 0.5 * (xdd(1) - xdd(2));
@@ -147,7 +166,7 @@ void TrotAMB::tick(const input_t& in, output_t& out) {
     _log[5] = _tau_hat;
     _log[6] = pr.c_h;
     for (int a = 0; a < 3; a++) _log[7 + a] = x(a);
-    _log[10] = -(law.gains(0) * L + law.gains(1) * (Ld + _tau_hat) + law.gains(2) * Ldd) / GRAVITY;
+    _log[10] = -(law.gains(0) * fL + law.gains(1) * (fLd + _tau_hat) + law.gains(2) * fLdd) / GRAVITY;
     _log[11] = x3d;
   }
   _t_prev = in.body.t;
@@ -160,7 +179,7 @@ void TrotAMB::tick(const input_t& in, output_t& out) {
   g *= std::max(0.0, std::min(1.0, in.scale));
   const bool window = phaseOn && t_left > _p.ret;  // the law may act
   const bool acting = window && valid;
-  int status = !phaseOn ? 3 : (t_left <= _p.ret ? 2 : (valid ? 1 : 4));
+  int status = !phaseOn ? 3 : (!window ? 2 : (valid ? 1 : 4));
 
   if (_p.mode == OFFSET) {
     if (phaseOn && !window && !_returning) {

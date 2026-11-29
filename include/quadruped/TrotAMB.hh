@@ -54,6 +54,20 @@ class TrotAMB {
     double min_swing = 0.4;
     /** Bound on the OFFSET angle [rad]; integration stops at it. */
     double alpha_max = 0.9;
+    /** For a trot that moves: the CoM is meant to cross the support line
+        during a two-foot phase, so the law is fed the deviation from that
+        crossing, not L and c_h themselves. The intended crossing is the one a
+        body moving at the commanded velocity makes when it passes the line at
+        mid-phase: with v the velocity's component across the line, T the
+        phase and t the time into it,
+          c_h(t) = v (t - T/2),   L(t) = M c_v v + M g v (t^2 / 2 - T t / 2),
+        the second being the first integrated through L_dot = M g c_h from the
+        momentum M c_v v of the translating body. The feet still return to
+        their planned trajectory before touchdown: the law swings the legs
+        away from the side the body leans to, as a counterweight, and a foot
+        landed there would stand on the wrong side for the next step (tried
+        2026-11-27: every case fell within 2 s). OFFSET mode only. */
+    bool dynamic = false;
   };
 
   struct input_t {
@@ -71,6 +85,15 @@ class TrotAMB {
     /** Scales the authority: MdlTrot's lift scale, 0 while the feet do not
         leave the ground (stop ramp). */
     double scale = 1.0;
+    /** Dynamic form only. The velocity the body enters and leaves a crossing
+        with, world axes [m/s], and the length of a two-foot phase [s]. natural
+        selects the crossing the law takes as intended: the pendulum's own,
+          c_dot(t) = v cosh(w (t - T/2)) / cosh(w T/2),  w^2 = g / c_v,
+        with L = M c_v c_dot, in place of the constant-velocity one of
+        params_t::dynamic (MdlTrot's natural_crossing). */
+    Eigen::Vector3d v_cmd = Eigen::Vector3d::Zero();
+    double phase = 0.0;
+    bool natural = false;
   };
 
   struct output_t {
@@ -84,7 +107,7 @@ class TrotAMB {
     double share[4];
   };
 
-  static constexpr int LOG_SIZE = 24;
+  static constexpr int LOG_SIZE = 26;
 
   explicit TrotAMB(const QuadrupedLegDynamics::params_t& legs);
 
@@ -148,6 +171,7 @@ class TrotAMB {
   //   [20]      authority: ramp x scale, and in PASSTHROUGH the share
   //   [21]      invalid ticks so far
   //   [22],[23] projected radius rho of sw2, sw3 [m]
+  //   [24],[25] dynamic form: L and c_h less the intended crossing's; else 0
   double _log[LOG_SIZE] = {0};
 };
 

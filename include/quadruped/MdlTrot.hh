@@ -9,6 +9,8 @@
 #ifndef MDLTROT_HH
 #define MDLTROT_HH
 
+#include <string>
+
 #include <Eigen/Dense>
 
 #include "rtcore/ClockHW.hh"
@@ -192,6 +194,14 @@ class MdlTrot : public rtcore::Module {
 
   /** \brief True once centering is complete and motion has come to rest. */
   bool isStopped() const { return _state == _state_t::DONE; }
+
+  /** \brief Selects the settings the next activation runs on.
+
+    "" is [trot]. Any other name is that config section laid over [trot]: a key
+    the section leaves out keeps [trot]'s value, so a section lists only what
+    makes its gait different. The settings are read when the module is next
+    activated. Returns false, and changes nothing, if the section is missing. */
+  bool setProfile(const std::string& section);
 
   Status getStatus() const { return _status; }
 
@@ -478,7 +488,7 @@ class MdlTrot : public rtcore::Module {
   // Null unless [trot] amb and the whole-body path are both on. Logged as
   // MdlTrot_amb, layout at TrotAMB::_log.
   TrotAMB* _amb = nullptr;
-  double _logAmb[24] = {0};
+  double _logAmb[26] = {0};
   // Pass-through only, on the share of a swing leg AMB holds (thesis 6.28 and
   // MdlAMB's whole-body mode): dry joint friction [N m] cancelled in the swing
   // torque, with _jointDamping as the viscous part, and whether the joint PD
@@ -500,8 +510,17 @@ class MdlTrot : public rtcore::Module {
   Eigen::Vector3d _ambVel = Eigen::Vector3d::Zero();
   bool _ambVelOn = false;
 
-  void _readConfig();
-  void _readAmbConfig();
+  // The profile asked for and the one the settings were last read from; the
+  // read happens in activate() only when they differ, so a robot that never
+  // leaves [trot] reads its configuration once, in init().
+  std::string _profile, _profileLoaded;
+  // MdlLegControl::init's rule for which robot has the Go2 whole-body model.
+  bool _wbcModelOk = false;
+
+  class ProfileConfig;
+  void _loadProfile();
+  void _readConfig(ProfileConfig& config);
+  void _readAmbConfig(ProfileConfig& config);
 
   /** \brief Nominal resting foot position for a leg, in the body frame. */
   Eigen::Vector3d _originFoot(int leg) const;
@@ -529,6 +548,42 @@ class MdlTrot : public rtcore::Module {
       Every consumer of the command goes through these two. */
   Eigen::Vector3d _twistCommand() const { return _speedScale * _vcmd; }
   double _yawRateCommand() const { return _speedScale * _yawRate; }
+
+  // ---- Natural crossing ([trot] natural_crossing)
+  //
+  // While one diagonal stands alone, two point feet give no moment about the
+  // line through them: across that line the CoM is an inverted pendulum,
+  // c_ddot = w^2 c with w^2 = g / h, unless the body is rotated to hold it
+  // back. A reference that crosses the line at constant velocity asks for
+  // exactly that rotation, more of it the longer the phase lasts. The crossing
+  // that needs none is the pendulum's own, entered and left at the velocity ve
+  // across the line and slowest over it:
+  //   c_dot(t) = ve cosh(w (t - T/2)) / cosh(w T/2),
+  //   c(0)     = -(ve / w) tanh(w T/2),
+  // so the line must lie (ve / w) tanh(w T/2) ahead of the CoM when its phase
+  // starts, where the constant-velocity crossing has ve T/2. Along the line
+  // the feet control the motion and the velocity stays the commanded one.
+  bool _naturalCrossing = false;
+  // This tick's reference velocity, body frame: the command, or the crossing.
+  // _vrefFilt is the same through _vfilt's filter, so the touchdown feedback
+  // compares like with like when the reference varies within a phase.
+  Eigen::Vector3d _vref = Eigen::Vector3d::Zero(), _vrefFilt = Eigen::Vector3d::Zero();
+
+  /** \brief Body-frame reference velocity at gait time elapsed. */
+  Eigen::Vector3d _referenceVelocity(double elapsed) const;
+  /** \brief The diagonal standing alone at gait time elapsed (0: FL-RR,
+      1: FR-RL), the time into that phase and its length; false otherwise. */
+  bool _crossingPhase(double elapsed, int& line, double& t_in, double& T) const;
+  /** \brief Length of a phase with one diagonal standing alone [s]. */
+  double _crossingTime() const;
+  /** \brief The pendulum's rate w [1/s] at the trot's CoM height. */
+  double _crossingOmega() const;
+  /** \brief Velocity at the start and end of every crossing, body frame: the
+      command, raised so that the mean over a gait cycle is the command. */
+  Eigen::Vector3d _crossingEntryVelocity() const;
+  /** \brief Horizontal unit vector across a diagonal of the nominal
+      footprint, body frame. Its sign carries no meaning. */
+  Eigen::Vector3d _lineAcross(int line) const;
 
   /** \brief Advances _speedScale, _liftScale and _liftScaleDot for the current
       state. \param elapsed Time since TROT entry. */
