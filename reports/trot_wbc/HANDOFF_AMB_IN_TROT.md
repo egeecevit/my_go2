@@ -159,6 +159,21 @@ in place, forward zig-zag at 0.75 to 1.0 s). 0.5 to 0.7 s: neither works; the op
 carries that range. Not in the report or the harness yet: everything of this session is from scratch runs
 (`fmap.py`, `crossing2.py`, `natcheck.py`, `startup.py`, `profile_check.py`).
 
+### Capability analysis (2026-11-29, `latex/amb_capability.tex` + `.pdf`, figure from `latex/make_figure.py`)
+
+Written for Ege's advisor: what AMB can balance, derived and compared with measurement and the thesis.
+Model: L = M h c_dot - I_e alpha_dot (alpha: common swing of the free legs), which makes the robot an
+inverted pendulum on a support point movable by +-J alpha_max, J = I_e / (M h). From the MuJoCo model at the
+trot posture I_e = 0.055 kg m^2, J = 13.1 mm/rad, h = 0.276 m, omega = 5.97 1/s, diagonals at 40 deg. Bounds
+at alpha_max = 0.9 rad: 11.8 mm of rest offset, 0.295 kg m^2/s of momentum. The law (third order in L) leaves
+the legs at alpha_f = -p_f / J, p_f = (1 + k2 w^2 / k0) c0 + (w^2 + k1) L0 / (k0 M h): 11.1 deg per mm of
+start offset (measured 11.0 / 13.2), range 4.7 mm (measured: held +4.1 / -5.3, lost +4.8 / -6.0), legs at
+their bound from 0.12 kg m^2/s. Pushes on the 8 s static hold: held at 0.19-0.20 (10 N x 0.1 s lateral), lost
+at 0.23 (12 N); thesis 0.273 held, key-B port 0.24. Corrections to earlier statements of mine: the static
+range is 4 to 5 mm, not 3 (the older basin runs also counted a fall after the phase); the law's dominant
+time constant with the trot's gains (950, 360, 41) is 0.18 s, 0.28 s is for the thesis' Table 6.2 gains.
+Scratch: `capab.py`, `capab2.py`, `legauth.py` (data in `capab.json`, `capab_b.json`, `legauth.json`).
+
 Running: simulations no longer exclude each other. `-c "logserver.server_port = N"` gives each its own port
 (two at once log the same values as either alone); the harness uses 5510 and up, six runs at a time, and
 leaves the default 5500 to an interactive `bin/sim.sh`.

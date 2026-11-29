@@ -1,0 +1,302 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{What angular-momentum balancing can and cannot do on the Go2}
+\author{}
+\date{29 November 2026}
+
+\begin{document}
+\maketitle
+
+\noindent
+This note works out how much the AMB law of the thesis (\"Ozden 2026, Ch.~4--6) can balance when
+it runs inside the whole-body trot, compares that with what was measured and with the thesis'
+own results, and uses the numbers to say in which situations AMB can work.
+All measurements are MuJoCo simulations of the Go2 on ground-truth state, one run per point.
+
+\section*{Summary}
+\begin{itemize}
+\item The two free legs can absorb at most about $0.30\ \mathrm{kg\,m^2/s}$ of angular momentum
+  about the support line, or equivalently a centre-of-mass (CoM) offset of about $12$~mm at rest.
+  This is a bound from the robot's mass distribution and the legs' travel, whatever the law.
+\item The thesis law gets to about two thirds of the momentum bound or more (limit measured between
+  $0.20$ and $0.23$, thesis $0.27$), and to $40\,\%$ of the offset bound ($4.7$~mm predicted,
+  limit measured between $4.1$ and $4.8$~mm).
+\item A trot at $0.35$~m/s needs the CoM $17$~mm off the diagonal and carries $0.94\ \mathrm{kg\,m^2/s}$
+  about it. AMB cannot hold the CoM on the line in a moving trot. It can only act on small
+  deviations, and only if the two-foot phase is long compared with its $0.18$~s time constant.
+\item So AMB works for standing on a diagonal and for slow trotting with the CoM brought onto the
+  line first. It does not help at normal or medium cadence.
+\end{itemize}
+
+\section{The physics: two point feet}
+Let $c$ be the horizontal distance of the CoM from the support line, $L$ the robot's angular
+momentum about that line, $M$ the mass and $h$ the CoM height. Two point feet cannot apply a
+moment about the line through them, so gravity alone changes $L$:
+\begin{equation}
+\dot L = M g\, c . \label{eq:Ldot}
+\end{equation}
+If the body is kept level and nothing else moves, $L = M h\,\dot c$, and the CoM is an inverted pendulum:
+\begin{equation}
+\ddot c = \omega^2 c, \qquad \omega = \sqrt{g/h} . \label{eq:pend}
+\end{equation}
+Its growing part is $\xi = c + \dot c/\omega = c + L/(M h\,\omega)$, which obeys
+$\xi(t) = \xi(0)\,e^{\omega t}$. An offset and a momentum are therefore the same disturbance
+measured in two units: $1\ \mathrm{kg\,m^2/s}$ counts as $1/(M h \omega) = 40$~mm.
+
+On the trot's footprint the model gives $M = 15.21$~kg, $h = 0.276$~m, $\omega = 5.97\ \mathrm{s^{-1}}$
+($1/\omega = 0.17$~s), and the diagonals lie at $\theta = 40^\circ$ to the body's forward axis.
+Table~\ref{tab:growth} shows how fast an uncorrected error grows.
+
+\begin{table}[h]\centering
+\caption{Growth $e^{\omega T}$ of an uncorrected deviation over a two-foot phase of length $T$.}
+\label{tab:growth}
+\begin{tabular}{lrrrrrrr}
+\toprule
+$T$ [s] & 0.15 & 0.3 & 0.4 & 0.5 & 0.75 & 1.0 & 2.0 \\
+\midrule
+growth & 2.4 & 6.0 & 11 & 20 & 88 & 390 & $1.5\times10^{5}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent
+The default trot stands $0.15$~s on each diagonal, so it never needs to balance: an error grows
+$2.4$-fold and the next footstep absorbs it. A phase of $0.75$~s or more must be actively balanced.
+
+\section{What the free legs add} \label{sec:legs}
+Let $\alpha$ be the common swing angle of the two free legs: both feet turned about their hips,
+about axes parallel to the support line, positive towards $+c$. Swinging the legs carries angular
+momentum of its own, so
+\begin{equation}
+L = M h\,\dot c \;-\; I_e\,\dot\alpha . \label{eq:L}
+\end{equation}
+$I_e$ is the legs' effective inertia about the line. I computed it from the MuJoCo model at a
+logged stance posture: with the body held and both feet moving at $1$~rad/s, the CoM moves
+$\kappa$ across the line and the robot has momentum $\lambda$ about it, and $I_e = M h\kappa - \lambda$.
+
+\begin{table}[h]\centering
+\caption{Leg authority from the Go2 model. $J = I_e/(M h)$ is the CoM velocity gained per unit leg rate.}
+\label{tab:legs}
+\begin{tabular}{lrrrrr}
+\toprule
+Stance & $h$ [m] & $\kappa$ [mm/rad] & $\lambda$ [$\mathrm{kg\,m^2}$] & $I_e$ [$\mathrm{kg\,m^2}$] & $J$ [mm/rad] \\
+\midrule
+Trot footprint (hips $0.16$~m from the line) & 0.276 & 5.8 & $-0.031$ & 0.055 & 13.1 \\
+Centreline stance of the thesis (hips $0.05$~m) & 0.274 & 6.7 & $-0.020$ & 0.047 & 11.4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent
+Putting (\ref{eq:L}) into (\ref{eq:Ldot}) gives $\ddot c = \omega^2 c + J\ddot\alpha$. To push
+the CoM back when it is falling towards $+c$ the legs must accelerate towards $-c$, away from the
+side the body falls to. This is the opposite of a recovery step, which matters in Sec.~\ref{sec:trot}.
+
+\section{The bound: a pendulum on a foot $J\alpha_{\max}$ wide}
+Define $p = c - J\alpha$. Then (\ref{eq:Ldot}) and (\ref{eq:L}) give $M h\,\dot p = L$ and
+\begin{equation}
+\ddot p = \omega^2\,(p - u), \qquad u = -J\alpha, \qquad |u| \le J\alpha_{\max} . \label{eq:lip}
+\end{equation}
+This is an inverted pendulum whose support point $u$ can be moved, but only within
+$\pm J\alpha_{\max}$, where $\alpha_{\max}$ is the legs' travel. Its growing part
+$\xi = p + \dot p/\omega$ obeys $\dot\xi = \omega(\xi - u)$: if $|\xi|$ exceeds the largest $|u|$,
+no leg motion can bring it back. With the legs starting at $\alpha = 0$ the robot is recoverable only if
+\begin{equation}
+\Bigl|\, c_0 + \frac{L_0}{M h\,\omega} \Bigr| \;\le\; J\alpha_{\max} . \label{eq:cap}
+\end{equation}
+In the trot $\alpha_{\max} = 0.9$~rad (\texttt{amb\_alpha\_max}), so the bounds are
+\begin{align}
+\text{offset at rest:}\quad & |c_0| \le J\alpha_{\max} = 11.8\ \mathrm{mm}, \label{eq:cmax}\\
+\text{momentum on the line:}\quad & |L_0| \le \omega\, I_e\, \alpha_{\max} = 0.295\ \mathrm{kg\,m^2/s}, \label{eq:Lmax}
+\end{align}
+the latter being a CoM speed of $L_0/(M h) = 70$~mm/s across the line.
+These are upper bounds: they assume the legs can be placed anywhere within their travel at once.
+
+\section{What the thesis law uses of it}
+The law makes the momentum obey $\dddot L = -k_0 L - k_1\dot L - k_2\ddot L$. It regulates $L$ and
+its derivatives, not the leg angle, so the legs end wherever the transient leaves them.
+Integrating the law from the start to rest gives $\int_0^\infty L\,dt = (\ddot L_0 + k_1 L_0 + k_2\dot L_0)/k_0$,
+and $M h\,\dot p = L$ turns this into the final $p$. From a start with the legs at rest
+($\dot L_0 = M g c_0$, $\ddot L_0 = \omega^2 L_0$):
+\begin{equation}
+p_f = \Bigl(1 + \frac{k_2\,\omega^2}{k_0}\Bigr) c_0 + \frac{\omega^2 + k_1}{k_0\,M h}\,L_0,
+\qquad \alpha_f = -\,\frac{p_f}{J} . \label{eq:final}
+\end{equation}
+At the end $c = 0$, so $\alpha_f$ is the angle the legs are left at. With the trot's gains
+$(k_0,k_1,k_2) = (950, 360, 41)$ the first factor is $2.54$: a start $1$~mm off the line costs
+$11.1^\circ$ of leg angle, and the legs reach their bound at
+\begin{equation}
+|c_0| = \frac{J\alpha_{\max}}{1 + k_2\omega^2/k_0} = 4.7\ \mathrm{mm} . \label{eq:c0law}
+\end{equation}
+With the thesis' Table~6.2 gains $(3430, 1470, 210)$ the factor is $3.18$ and the range $3.7$~mm.
+The second term of (\ref{eq:final}) puts the legs at their bound for a momentum of $0.12\ \mathrm{kg\,m^2/s}$.
+
+The closed loop's dominant time constant is $0.18$~s for the trot's gains (poles $-5.5 \pm 1.3j$
+and $-30\ \mathrm{s^{-1}}$) and $0.28$~s for the thesis' gains, so a correction takes about
+$0.7$ to $1.1$~s to settle.
+
+\section{Theory against measurement and against the thesis}
+Figure~\ref{fig:cap}(a,b) and Table~\ref{tab:compare} compare these numbers with the static hold
+(the first diagonal held for $8$~s on the trot's footprint, AMB on, no centring) and with the thesis.
+
+\begin{figure}[h]\centering
+\includegraphics[width=\textwidth]{figs/amb_capability.pdf}
+\caption{(a) Leg angle at the end of an $8$~s hold against the CoM offset at lift-off; the line is
+(\ref{eq:final}) with each run's own $c_0$ and $L_0$. (b) Peak leg travel after a $0.1$~s lateral push
+during the hold, against the momentum the push left. (c) Largest CoM offset from the diagonal in a
+trot that crosses the line at constant speed, with the range the legs can cover.}
+\label{fig:cap}
+\end{figure}
+
+\begin{table}[h]\centering
+\caption{Capability about the support line. ``Held'' and ``lost'' are the last passing and first failing sample.}
+\label{tab:compare}
+\begin{tabular}{L{3.9cm}L{3.1cm}L{4.3cm}L{3.6cm}}
+\toprule
+Quantity & Theory & Measured here & Thesis (Ch.~6, Go2) \\
+\midrule
+Momentum absorbed after a $0.1$~s push [$\mathrm{kg\,m^2/s}$]
+  & bound $0.295$ (trot), $0.297$ (centreline, $60^\circ$ travel)
+  & trot hold: held $0.19$--$0.20$ ($10$~N), lost $0.23$ ($12$~N). Centreline port: held $0.24$ ($9$~N), lost at $10$~N; other direction held $11$~N
+  & held $0.273$ ($11$~N), lost at $12$~N (Table~6.5) \\[2pt]
+Momentum at which the legs reach their bound
+  & $0.12$ from (\ref{eq:final})
+  & $49^\circ$ at $0.114$, $54^\circ$ at $0.152$ (bound $51.6^\circ$)
+  & not reported \\[2pt]
+Start offset at rest [mm]
+  & bound $11.8$; this law $+4.5$ / $-6.4$ $^{a}$
+  & held $+4.1$ / $-5.3$, lost $+4.8$ / $-6.0$
+  & not reported; largest CoM excursion in a recovered push $9.6$ \\[2pt]
+Leg angle per mm of start offset
+  & $11.1^\circ$
+  & $11.0^\circ$ ($+$ side), $13.2^\circ$ ($-$ side)
+  & not reported \\[2pt]
+Steady side force
+  & needs a CoM offset of $F h_F/(M g) = 2.0$~mm per N
+  & centreline port: bounded at $1$~N, falls from $2$~N
+  & bounded at $2$--$8$~N, body leaning $0.95^\circ$--$3.3^\circ$ \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+{\footnotesize $^{a}$ With the lift-off momentum of these runs ($0.003$ and $0.045\ \mathrm{kg\,m^2/s}$); $\pm4.7$~mm from exact rest.}
+\end{table}
+
+\noindent
+Four points follow.
+\begin{itemize}
+\item \textbf{Momentum.} The three measured boundaries ($0.20$--$0.23$, $0.24$, $0.27$) all lie
+  just under the bound of $0.30$. For the thesis' stance I took the Go2's $\pm60^\circ$ abduction
+  range as the travel; the thesis' $12$~N failure would have left about $0.30$ if momentum scaled
+  with force, which is where the bound is. The thesis attributes that failure to the legs running
+  out of workspace (Sec.~6.6.6), which is the same statement.
+\item \textbf{Offset.} Equation (\ref{eq:final}) predicts the final leg angle to within
+  $15$--$20\,\%$ over the whole range, including the point where it vanishes ($c_0 = -0.9$~mm,
+  where the lift-off momentum cancels the offset). The usable range is $40\,\%$ of the bound
+  because the law spends $2.54$ times the necessary leg travel on a start offset.
+\item \textbf{Recoverable set.} The thesis' recoverability map for its Ch.~5 model (Fig.~5.28) is
+  a narrow band along $c + \dot c/\omega \approx 0$. That is the shape (\ref{eq:cap}) predicts:
+  what counts is the sum, not the offset or the velocity alone. (My reading of the plot.)
+\item \textbf{Steady load.} A constant side force needs a constant CoM offset, $2$~mm per newton.
+  The legs cannot hold that for long, so the body has to lean. My estimate of the lean,
+  $F h_F/(M g h) = 0.42^\circ$ per newton, gives $0.8^\circ$ to $3.3^\circ$ for $2$ to $8$~N, which
+  matches the thesis' $0.95^\circ$ to $3.3^\circ$. Our port did not reproduce this (bounded at $1$~N only).
+\end{itemize}
+
+\section{What a trot asks for} \label{sec:trot}
+A body moving at speed $v$ crosses each diagonal at $v\sin\theta$. If it crosses at constant
+speed during a two-foot phase of length $T$, the CoM is at most
+\begin{equation}
+c_{\mathrm{peak}} = \tfrac12\, v \sin\theta\; T
+\end{equation}
+off the line, and it carries $L = M h\, v\sin\theta = 2.69\,v$ about it.
+Table~\ref{tab:trot} and Fig.~\ref{fig:cap}(c) compare this with the legs' range.
+At the default gait the measured values are $\pm15$~mm, $0.9\ \mathrm{kg\,m^2/s}$ at $0.35$~m/s and
+$\pm30$~mm, $1.9\ \mathrm{kg\,m^2/s}$ at $0.70$~m/s.
+
+\begin{table}[h]\centering
+\caption{What a constant-speed crossing needs. AMB's range is $4.7$~mm (this law) to $11.8$~mm (bound),
+and $0.12$ to $0.30\ \mathrm{kg\,m^2/s}$.}
+\label{tab:trot}
+\begin{tabular}{rrrrrr}
+\toprule
+ & & \multicolumn{4}{c}{$c_{\mathrm{peak}}$ [mm] for two-foot time $T$} \\
+\cmidrule(lr){3-6}
+$v$ [m/s] & $L$ [$\mathrm{kg\,m^2/s}$] & $0.15$~s & $0.3$~s & $0.5$~s & $1.0$~s \\
+\midrule
+0.10 & 0.27 & 4.8 & 9.6 & 16 & 32 \\
+0.35 & 0.94 & 17 & 34 & 56 & 112 \\
+0.70 & 1.88 & 34 & 67 & 112 & 225 \\
+1.00 & 2.69 & 48 & 96 & 161 & 321 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent
+The momentum a trot carries across its diagonal equals AMB's whole bound at
+$v = 0.295/2.69 = 0.11$~m/s. Above that speed AMB cannot stop the crossing, let alone hold the CoM
+on the line. In a moving trot the crossing has to be part of the gait, and AMB could at most
+correct deviations from it.
+
+\section{When AMB can work, and when it cannot}
+\begin{table}[h]\centering
+\caption{Situations, the condition that decides them, and what was measured.}
+\label{tab:verdict}
+\begin{tabular}{L{3.6cm}L{5.7cm}L{5.6cm}}
+\toprule
+Situation & Deciding condition & Outcome \\
+\midrule
+Standing on a diagonal, started near the line
+  & $|c_0| \le 4.7$~mm, (\ref{eq:c0law})
+  & Works: held for $8$~s up to $4.1$~mm, and for $30$~s within $0.7^\circ$ \\[2pt]
+Standing on the trot's normal footprint
+  & CoM is $9.4$~mm off the first diagonal, above $4.7$~mm
+  & Fails without centring. Works once the body is first moved over the line \\[2pt]
+Push while on a diagonal
+  & $|\Delta L| \le 0.30$, (\ref{eq:Lmax})
+  & Works: held at $0.20$, lost at $0.23$, about $1$~N\,s sideways \\[2pt]
+Slow trot in place, two-foot $0.75$--$2.0$~s
+  & each phase starts within $4.7$~mm; $T \gg 0.18$~s
+  & Works with centring; without AMB the trot falls from $0.75$~s \\[2pt]
+Slow trot forward
+  & speed $u$ along one diagonal is $M h\,u\sin 2\theta = 4.1\,u$ about the next; must stay under $0.12$--$0.30$
+  & Works up to $0.10$~m/s at $0.75$--$1.0$~s. Failing runs carried $0.09$--$0.12$ into the new phase \\[2pt]
+Normal trot, two-foot $0.15$~s
+  & needs $17$--$34$~mm and $0.9$--$1.9$; $T < 0.18$~s
+  & AMB has neither the range nor the time. Not needed: errors grow only $2.4$-fold \\[2pt]
+Medium cadence, two-foot $0.3$--$0.5$~s, deviations from a planned crossing
+  & deviations $0.3$--$3$~mm are within range, but $T$ is $2$ to $3$ time constants and the legs must be back before landing
+  & Does not help: no change at $0.3$~s, more rocking at $0.4$~s, falls at $0.5$~s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent
+The last row is the one that is not settled by range. The deviations there are small enough, but
+the legs have about $0.2$~s to act before they must return to their landing targets, and what they
+take from the body on the way out they give back on the way in. The swing direction also conflicts
+with foot placement (Sec.~\ref{sec:legs}). This is a statement about the thesis law with its static tuning, not
+a proof that no leg-swing law could help at medium cadence.
+
+\section*{Assumptions and limits}
+\begin{itemize}
+\item Simulation only, ground-truth state, one run per point, one diagonal, one push direction
+  (lateral, $40^\circ$ from the line's normal).
+\item The model treats the two legs as one swing angle and the body as kept level. $I_e$ is taken
+  at one posture; the legs' CoM shift is not linear over the full travel.
+\item $\alpha_{\max} = 0.9$~rad is a setting of the trot. A wider travel raises both bounds in proportion,
+  up to the joint limits.
+\item ``Held'' means the swing feet stayed off the ground and the body within $5^\circ$ through the
+  $8$~s phase. In the push runs the hold survives beyond the momentum at which the legs reach
+  their bound ($0.12$); why it does so up to $0.20$ is not established.
+\item The thesis numbers are for its own controller on the centreline stance; they are compared in
+  momentum, not in force, because the push heights and directions differ.
+\end{itemize}
+
+\end{document}

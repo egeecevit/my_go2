@@ -164,7 +164,7 @@ amb_template_d = 0.093
 amb_joint_friction = 0.2
 amb_swing_joint_pd = false
 
-# Timing within a swing [s]: authority ramps in over amb_ramp after lift-off, and the law stops amb_return before the scheduled touchdown so the feet are back on their planned trajectory when they land. A swing shorter than amb_min_swing leaves AMB off for that phase: the law's dominant time constant is about 0.28 s, and the default gait's 0.15 s swing would be all ramp and return.
+# Timing within a swing [s]: authority ramps in over amb_ramp after lift-off, and the law stops amb_return before the scheduled touchdown so the feet are back on their planned trajectory when they land. A swing shorter than amb_min_swing leaves AMB off for that phase: the law's dominant time constant is about 0.18 s with these gains (poles -5.5 +- 1.3j and -30; 0.28 s with the thesis' Table 6.2 gains), and the default gait's 0.15 s swing would be all ramp and return.
 amb_ramp = 0.05
 amb_return = 0.15
 amb_min_swing = 0.4
