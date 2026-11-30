@@ -93,19 +93,25 @@ fig.savefig(out)
 print(out)
 
 # ---- theory figure (Sec. 1 of the document): no measurement in it
-XI = 1e3 * J * ALPHA_MAX           # [mm]
-LMAX = W * I_E * ALPHA_MAX         # [kg m^2/s]
+# Legs swung to the hip joints' limits (model sweep from the planned mid-swing posture): CoM-equivalent
+# shift towards +c (1.03 rad) and towards -c (1.15 rad). A state is recoverable if -S_P <= xi <= S_M.
+S_P, S_M = 12.3, 15.5              # [mm]
+XI = S_P                           # the smaller side; it is also the one a forward crossing meets
+MHW = M * H * W                    # [kg m/s]
+L_P, L_M = MHW * S_P * 1e-3, MHW * S_M * 1e-3   # [kg m^2/s]
 fig, ax = plt.subplots(1, 3, figsize=(7.4, 2.5))
 
-# (a) recoverable states: |c + L / (M h w)| <= J alpha_max
+# (a) recoverable states: -S_P <= c + L / (M h w) <= S_M
 a = ax[0]
 c = np.linspace(-30, 30, 2)
 conv = 1e3 / (M * H * W)           # mm per kg m^2/s
-a.fill_between(c, (-XI - c) / conv, (XI - c) / conv, color="0.8", lw=0)
-a.plot([XI, -XI], [0, 0], "o", color="C0", ms=3.5)
-a.plot([0, 0], [LMAX, -LMAX], "o", color="C1", ms=3.5)
-a.annotate("11.8 mm\nat rest", (XI, 0), (14, 0.30), fontsize=6.5, arrowprops=dict(arrowstyle="-", lw=0.5))
-a.annotate("0.295 on\nthe line", (0, -LMAX), (-28, -0.62), fontsize=6.5, arrowprops=dict(arrowstyle="-", lw=0.5))
+a.fill_between(c, (-S_P - c) / conv, (S_M - c) / conv, color="0.8", lw=0)
+a.plot([S_M, -S_P], [0, 0], "o", color="C0", ms=3.5)
+a.plot([0, 0], [L_M, -L_P], "o", color="C1", ms=3.5)
+a.annotate("15.5 mm\nat rest", (S_M, 0), (16, 0.30), fontsize=6.5, arrowprops=dict(arrowstyle="-", lw=0.5))
+a.annotate("-12.3 mm", (-S_P, 0), (-29, 0.12), fontsize=6.5, arrowprops=dict(arrowstyle="-", lw=0.5))
+a.annotate("0.39 on\nthe line", (0, L_M), (4, 0.58), fontsize=6.5, arrowprops=dict(arrowstyle="-", lw=0.5))
+a.annotate("-0.31", (0, -L_P), (-22, -0.62), fontsize=6.5, arrowprops=dict(arrowstyle="-", lw=0.5))
 a.text(-27, 0.36, "recoverable", fontsize=7, rotation=-37)
 a.set_xlim(-30, 30); a.set_ylim(-0.8, 0.8)
 a.set_xlabel("CoM offset from the line [mm]"); a.set_ylabel(r"momentum about the line [kg m$^2$/s]")
@@ -114,11 +120,11 @@ a.set_title("(a) what the legs can recover")
 # (b) momentum a trot carries across its diagonal
 a = ax[1]
 v = np.linspace(0, 1.0, 2)
-a.plot(v, M * H * SIN_LINE * v, color="C3", lw=1.2, label="trot at speed v")
-for am, ls in ((0.9, "-"), (1.5, "--")):
-    a.axhline(W * I_E * am, color="k", ls=ls, lw=0.8, label=f"legs' bound, travel {am:g} rad")
-a.plot([LMAX / (M * H * SIN_LINE)], [LMAX], "o", color="k", ms=3.5)
-a.annotate("0.11 m/s", (LMAX / (M * H * SIN_LINE), LMAX), (0.2, 0.08), fontsize=6.5,
+a.plot(v, M * H * SIN_LINE * v, color="C3", lw=1.2, label="trot")
+a.axhline(L_P, color="k", ls="-", lw=0.8, label="legs, forward (0.31)")
+a.axhline(L_M, color="k", ls="--", lw=0.8, label="legs, backward (0.39)")
+a.plot([L_P / (M * H * SIN_LINE)], [L_P], "o", color="k", ms=3.5)
+a.annotate("0.11 m/s", (L_P / (M * H * SIN_LINE), L_P), (0.2, 0.08), fontsize=6.5,
            arrowprops=dict(arrowstyle="-", lw=0.5))
 a.set_xlim(0, 1.0); a.set_ylim(0, 2.8)
 a.set_xlabel("forward speed [m/s]"); a.set_ylabel(r"momentum about the diagonal [kg m$^2$/s]")
@@ -131,7 +137,7 @@ a.semilogy(T, XI * np.ones_like(T), color="C0", lw=1.2, label="legs act all thro
 a.semilogy(T, XI * np.exp(-W * T), color="C3", lw=1.2, label="nothing acts until the end")
 a.set_xlim(0, 1.0); a.set_ylim(0.02, 30)
 a.set_xlabel("two-foot time [s]"); a.set_ylabel("allowed error at phase start [mm]")
-a.set_title("(c) how exact a phase must start"); a.legend(loc="lower left", frameon=False)
+a.set_title("(c) allowed start error"); a.legend(loc="lower left", frameon=False)
 
 fig.tight_layout()
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "figs", "amb_theory.pdf")
